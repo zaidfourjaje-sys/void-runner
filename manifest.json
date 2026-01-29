@@ -1,0 +1,16 @@
+{
+  "short_name": "VoidRunner",
+  "name": "Void Runner: Neon Overdrive",
+  "icons": [
+    {
+      "src": "https://zaidfourjaje-sys.github.io/jsp-game/icon.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#010103",
+  "background_color": "#010103"
+}

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<script>
+  // Enregistre le Service Worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Void Runner: Infinite Skins</title>
+<style>
+    :root { --n: #00f2ff; --b: #ff0055; --g: #fff700; }
+    body { margin: 0; background: #000; overflow: hidden; color: #fff; font-family: 'Arial Black', sans-serif; touch-action: none; }
+    canvas { display: block; }
+
+    /* UI Overlay */
+    .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; background: rgba(0,0,0,0.9); backdrop-filter: blur(15px); transition: 0.3s; }
+    .hidden { display: none; }
+    
+    .hud { position: fixed; top: 10px; left: 10px; pointer-events: none; z-index: 10; font-size: 14px; }
+    #hp-bar { width: 100px; height: 4px; background: #222; margin-top: 5px; }
+    #hp-f { height: 100%; background: var(--n); width: 100%; transition: 0.2s; }
+
+    h1 { font-size: 40px; text-align: center; line-height: 0.8; margin-bottom: 20px; }
+    .btn { background: #fff; border: none; color: #000; padding: 15px; font-weight: bold; margin: 5px; border-radius: 5px; width: 220px; cursor: pointer; }
+    
+    /* Gacha / Skin Grid */
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 90%; max-height: 40vh; overflow-y: scroll; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 10px; }
+    .skin-slot { aspect-ratio: 1; border: 1px solid #333; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 10px; flex-direction: column; }
+    .active { border-color: var(--n); box-shadow: 0 0 10px var(--n); }
+</style>
+</head>
+<body>
+
+<div class="hud">
+    <div>CREDITS: <span id="cr_val">0</span> | SCORE: <span id="sc_val">0</span></div>
+    <div id="hp-bar"><div id="hp-f"></div></div>
+</div>
+
+<div id="m_menu" class="overlay">
+    <h1>VOID<br><span style="color:var(--n)">RUNNER</span></h1>
+    <button class="btn" onclick="start()">ENGAGE DRIVE</button>
+    <button class="btn" style="background:var(--g)" onclick="rollGacha()">LOOT BOX (200 C)</button>
+    
+    <div style="margin: 10px 0; font-size: 12px;">GARAGE (SKINS POSSÉDÉS)</div>
+    <div class="grid" id="skin_grid"></div>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+let data = JSON.parse(localStorage.getItem('vr_100')) || { 
+    cr: 500, 
+    currentSkin: {c1: '#00f2ff', c2: '#ffffff', shape: 0}, 
+    skins: [{c1: '#00f2ff', c2: '#ffffff', shape: 0}],
+    best: 0 
+};
+
+// --- LOGIQUE GACHA (100+ Skins possibles) ---
+function rollGacha() {
+    if(data.cr < 200) return alert("Pas assez de crédits !");
+    data.cr -= 200;
+    
+    const newSkin = {
+        c1: `hsl(${Math.random() * 360}, 100%, 50%)`,
+        c2: `hsl(${Math.random() * 360}, 100%, 80%)`,
+        shape: Math.floor(Math.random() * 4) // Différentes pointes
+    };
+    
+    data.skins.push(newSkin);
+    data.currentSkin = newSkin;
+    save();
+}
+
+function save() {
+    localStorage.setItem('vr_100', JSON.stringify(data));
+    document.getElementById('cr_val').innerText = data.cr;
+    renderGrid();
+}
+
+function renderGrid() {
+    const grid = document.getElementById('skin_grid');
+    grid.innerHTML = data.skins.map((s, i) => `
+        <div class="skin-slot ${JSON.stringify(s) === JSON.stringify(data.currentSkin) ? 'active' : ''}" onclick="selectSkin(${i})">
+            <div style="width:20px; height:20px; background:linear-gradient(${s.c1}, ${s.c2}); border-radius:2px"></div>
+        </div>
+    `).join('');
+}
+function selectSkin(i) { data.currentSkin = data.skins[i]; save(); }
+
+// --- MOTEUR DE JEU ---
+let state = 'MENU', score, shield, boost, speed, shake, player, obs, stars, texts = [];
+let touchX = null;
+
+window.addEventListener('touchstart', e => touchX = e.touches[0].clientX);
+window.addEventListener('touchmove', e => touchX = e.touches[0].clientX);
+window.addEventListener('touchend', () => touchX = null);
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.onresize = resize; resize();
+
+function start() {
+    state = 'PLAY'; score = 0; shield = 100; boost = 0; speed = 12; shake = 0;
+    player = { x: canvas.width/2, vx: 0 }; obs = []; texts = [];
+    stars = Array.from({length: 60}, () => ({x: Math.random()*canvas.width, y: Math.random()*canvas.height, s: Math.random()*3+1}));
+    document.getElementById('m_menu').classList.add('hidden');
+    loop();
+}
+
+function drawShip(x, y, vx, skin) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(vx * 0.05);
+    ctx.shadowBlur = 15; ctx.shadowColor = skin.c1;
+    
+    ctx.fillStyle = skin.c1;
+    ctx.beginPath();
+    if(skin.shape === 0) { // Triangle
+        ctx.moveTo(0,-20); ctx.lineTo(15,10); ctx.lineTo(-15,10);
+    } else if(skin.shape === 1) { // Double pointe
+        ctx.moveTo(0,-25); ctx.lineTo(15,10); ctx.lineTo(0,0); ctx.lineTo(-15,10);
+    } else { // Forme Interceptor
+        ctx.moveTo(0,-20); ctx.lineTo(18,5); ctx.lineTo(10,15); ctx.lineTo(-10,15); ctx.lineTo(-18,5);
+    }
+    ctx.fill();
+    
+    // Core lumineux
+    ctx.fillStyle = skin.c2;
+    ctx.fillRect(-3, -5, 6, 10);
+    ctx.restore();
+}
+
+function loop() {
+    if(state !== 'PLAY') return;
+    speed += 0.003;
+    
+    ctx.fillStyle = '#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    
+    if(shake > 0) { ctx.save(); ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake); shake *= 0.9; }
+
+    // Stars
+    ctx.fillStyle = boost > 0 ? '#fff' : data.currentSkin.c1 + '55';
+    stars.forEach(s => {
+        let l = s.s * (speed * 0.5) * (boost > 0 ? 5 : 1);
+        ctx.fillRect(s.x, s.y, 1, l);
+        s.y += speed * (
+
